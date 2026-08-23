@@ -194,6 +194,13 @@ export function HostView({ gameCode }: HostViewProps) {
       {game.status === 'waiting' && (
         <>
           <p>{players.length} / {game.player_limit} jogadores</p>
+          <div className="session-summary">
+            <strong>Conteúdo da sessão</strong>
+            <p>{game.content_categories?.length ? game.content_categories.join(' · ') : 'Todas as categorias'}</p>
+            <p>Dificuldade: {game.content_difficulty_min == null && game.content_difficulty_max == null
+              ? 'mista (1–5)'
+              : `${game.content_difficulty_min ?? 1}–${game.content_difficulty_max ?? 5}`} · Aquecimento sempre nível 1</p>
+          </div>
           <PlayerList players={players} />
           <button className="primary-button" disabled={busy || players.length < 2} onClick={() => run(() => startGame(game.id))}>
             Iniciar partida

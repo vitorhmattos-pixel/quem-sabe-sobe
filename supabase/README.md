@@ -27,3 +27,5 @@ Após `007_admin_anagrams.sql`, execute `008_admin_images.sql` para habilitar CR
 ## Admin v0.4
 
 Execute `009_admin_round_settings.sql` para liberar a edição administrativa de `round_type_settings`.
+
+- `012_session_content_filters.sql`: filtros de categoria/dificuldade por partida.

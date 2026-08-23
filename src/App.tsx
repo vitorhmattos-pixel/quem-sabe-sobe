@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
-import { createGame, joinGame } from './lib/games'
+import { createGame, getContentFilterOptions, joinGame, type ContentFilterOption } from './lib/games'
 import {
   getCurrentRoute,
   goToHost,
@@ -23,6 +23,10 @@ function App() {
   const [route, setRoute] = useState<AppRoute>(getCurrentRoute())
   const [mode, setMode] = useState<'menu' | 'create' | 'join'>(initialJoinCode ? 'join' : 'menu')
   const [playerLimit, setPlayerLimit] = useState(6)
+  const [sessionMode, setSessionMode] = useState<'free' | 'themed'>('free')
+  const [contentOptions, setContentOptions] = useState<ContentFilterOption[]>([])
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([])
+  const [difficultyPreset, setDifficultyPreset] = useState<'all' | 'easy' | 'medium' | 'hard'>('all')
   const [gameCode, setGameCode] = useState(initialJoinCode)
   const [playerName, setPlayerName] = useState('')
   const [loading, setLoading] = useState(false)
@@ -34,11 +38,38 @@ function App() {
     return () => window.removeEventListener('popstate', update)
   }, [])
 
+  useEffect(() => {
+    if (mode !== 'create' || contentOptions.length > 0) return
+    let cancelled = false
+    void getContentFilterOptions()
+      .then((options) => { if (!cancelled) setContentOptions(options) })
+      .catch((err) => console.error('Não foi possível carregar categorias.', err))
+    return () => { cancelled = true }
+  }, [mode, contentOptions.length])
+
+  function toggleCategory(category: string) {
+    setSelectedCategories((current) =>
+      current.includes(category) ? current.filter((item) => item !== category) : [...current, category],
+    )
+  }
+
+  function getDifficultyRange() {
+    if (difficultyPreset === 'easy') return { min: 1, max: 2 }
+    if (difficultyPreset === 'medium') return { min: 2, max: 4 }
+    if (difficultyPreset === 'hard') return { min: 3, max: 5 }
+    return { min: null, max: null }
+  }
+
   async function handleCreateGame() {
     setLoading(true)
     setError(null)
     try {
-      const game = await createGame(playerLimit)
+      const range = getDifficultyRange()
+      const game = await createGame(playerLimit, {
+        categories: sessionMode === 'themed' ? selectedCategories : [],
+        difficultyMin: sessionMode === 'themed' ? range.min : null,
+        difficultyMax: sessionMode === 'themed' ? range.max : null,
+      })
       goToHost(game.code)
     } catch (err) {
       console.error(err)
@@ -107,6 +138,44 @@ function App() {
             <select id="limit" value={playerLimit} onChange={(event) => setPlayerLimit(Number(event.target.value))}>
               {[2, 3, 4, 5, 6].map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
+
+            <label htmlFor="session-mode">Conteúdo da sessão</label>
+            <select id="session-mode" value={sessionMode} onChange={(event) => setSessionMode(event.target.value as 'free' | 'themed')}>
+              <option value="free">Sessão livre — qualquer conteúdo ativo</option>
+              <option value="themed">Sessão temática — escolher filtros</option>
+            </select>
+
+            {sessionMode === 'themed' && (
+              <div className="session-filter-panel">
+                <div>
+                  <strong>Categorias</strong>
+                  <p className="form-help">Marque uma ou mais. Se nenhuma for marcada, todas serão usadas.</p>
+                  <div className="category-picker">
+                    {contentOptions.map((option) => (
+                      <button
+                        type="button"
+                        key={option.category}
+                        className={`category-chip ${selectedCategories.includes(option.category) ? 'selected' : ''}`}
+                        onClick={() => toggleCategory(option.category)}
+                      >
+                        <span>{option.category}</span>
+                        <small>P {option.questionCount} · I {option.imageCount} · A {option.anagramCount}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label htmlFor="difficulty">Dificuldade da sessão</label>
+                <select id="difficulty" value={difficultyPreset} onChange={(event) => setDifficultyPreset(event.target.value as 'all' | 'easy' | 'medium' | 'hard')}>
+                  <option value="all">Mista — níveis 1 a 5</option>
+                  <option value="easy">Fácil — níveis 1 e 2</option>
+                  <option value="medium">Intermediária — níveis 2 a 4</option>
+                  <option value="hard">Difícil — níveis 3 a 5</option>
+                </select>
+                <p className="form-help">O aquecimento ignora esta faixa e continua sempre no nível 1.</p>
+              </div>
+            )}
+
             <button className="primary-button" disabled={loading} onClick={handleCreateGame}>{loading ? 'Criando...' : 'Criar partida'}</button>
             <button className="secondary-button" disabled={loading} onClick={() => setMode('menu')}>Voltar</button>
           </div>

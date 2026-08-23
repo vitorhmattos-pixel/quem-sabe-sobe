@@ -156,10 +156,41 @@ export async function getWarmupResults(
   })
 }
 
-export async function createGame(playerLimit: number): Promise<Game> {
+export interface ContentFilterOption {
+  category: string
+  questionCount: number
+  imageCount: number
+  anagramCount: number
+}
+
+export type GameContentFilter = {
+  categories: string[]
+  difficultyMin: number | null
+  difficultyMax: number | null
+}
+
+export async function getContentFilterOptions(): Promise<ContentFilterOption[]> {
+  await ensureAnonymousAuth()
+  const { data, error } = await supabase.rpc('get_content_filter_options')
+  if (error) throw error
+  return (data ?? []).map((row: Record<string, unknown>) => ({
+    category: String(row.category ?? ''),
+    questionCount: Number(row.question_count ?? 0),
+    imageCount: Number(row.image_count ?? 0),
+    anagramCount: Number(row.anagram_count ?? 0),
+  }))
+}
+
+export async function createGame(
+  playerLimit: number,
+  filter: GameContentFilter = { categories: [], difficultyMin: null, difficultyMax: null },
+): Promise<Game> {
   await ensureAnonymousAuth()
   const { data, error } = await supabase.rpc('create_game', {
     p_player_limit: playerLimit,
+    p_categories: filter.categories,
+    p_difficulty_min: filter.difficultyMin,
+    p_difficulty_max: filter.difficultyMax,
   })
   if (error) throw error
   if (!data) throw new Error('O Supabase não retornou a partida criada.')

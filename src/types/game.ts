@@ -51,6 +51,9 @@ export type Game = {
   current_round: number
   current_item: number
   host_user_id?: string | null
+  content_categories?: string[]
+  content_difficulty_min?: number | null
+  content_difficulty_max?: number | null
   started_at?: string | null
   finished_at?: string | null
 }
