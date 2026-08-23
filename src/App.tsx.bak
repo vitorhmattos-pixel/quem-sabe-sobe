@@ -1,0 +1,12 @@
+function App() {
+  return (
+    <main>
+      <h1>Balo Games</h1>
+      <h2>Quem Sabe, Sobe</h2>
+
+      <p>Em breve...</p>
+    </main>
+  )
+}
+
+export default App
