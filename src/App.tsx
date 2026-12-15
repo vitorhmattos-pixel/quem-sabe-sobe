@@ -97,6 +97,7 @@ function App() {
   const adminPages: Record<string, AdminPage> = {
     '/admin': 'dashboard',
     '/admin/dashboard': 'dashboard',
+    '/admin/plans': 'plans',
     '/admin/questions': 'questions',
     '/admin/anagrams': 'anagrams',
     '/admin/images': 'images',

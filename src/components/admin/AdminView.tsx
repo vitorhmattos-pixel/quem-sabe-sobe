@@ -7,9 +7,10 @@ const AdminQuestions = lazy(() => import('./AdminQuestions').then((module) => ({
 const AdminAnagrams = lazy(() => import('./AdminAnagrams').then((module) => ({ default: module.AdminAnagrams })))
 const AdminImages = lazy(() => import('./AdminImages').then((module) => ({ default: module.AdminImages })))
 const AdminSettings = lazy(() => import('./AdminSettings').then((module) => ({ default: module.AdminSettings })))
+const AdminPlans = lazy(() => import('./AdminPlans').then((module) => ({ default: module.AdminPlans })))
 const AdminImport = lazy(() => import('./AdminImport').then((module) => ({ default: module.AdminImport })))
 
-export type AdminPage = 'dashboard' | 'questions' | 'anagrams' | 'images' | 'import' | 'settings'
+export type AdminPage = 'dashboard' | 'questions' | 'anagrams' | 'images' | 'import' | 'settings' | 'plans'
 
 interface AdminViewProps {
   page: AdminPage
@@ -76,6 +77,7 @@ export function AdminView({ page }: AdminViewProps) {
           <a className={page === 'questions' ? 'active' : ''} href="/admin/questions">Perguntas</a>
           <a className={page === 'anagrams' ? 'active' : ''} href="/admin/anagrams">Anagramas</a>
           <a className={page === 'images' ? 'active' : ''} href="/admin/images">Imagens</a>
+          <a className={page === 'plans' ? 'active' : ''} href="/admin/plans">Partidas planejadas</a>
           <a className={page === 'import' ? 'active' : ''} href="/admin/import">Importar</a>
           <a className={page === 'settings' ? 'active' : ''} href="/admin/settings">Configurações</a>
         </nav>
@@ -94,7 +96,8 @@ export function AdminView({ page }: AdminViewProps) {
             : page === 'questions' ? <AdminQuestions />
               : page === 'anagrams' ? <AdminAnagrams />
                 : page === 'images' ? <AdminImages />
-                  : page === 'import' ? <AdminImport />
+                  : page === 'plans' ? <AdminPlans />
+                : page === 'import' ? <AdminImport />
                     : <AdminSettings />}
         </Suspense>
       </section>

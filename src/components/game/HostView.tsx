@@ -114,7 +114,6 @@ export function HostView({ gameCode }: HostViewProps) {
         next.roundPoints = await getRoundPoints(game.id, 5)
       }
       setContent(next)
-      setActionError(null)
     } catch (err) {
       console.error(err)
       setActionError(err instanceof Error ? err.message : 'Não foi possível carregar o estado da rodada.')
@@ -149,9 +148,11 @@ export function HostView({ gameCode }: HostViewProps) {
       await action()
       await reload()
       await loadContent()
+      setActionError(null)
     } catch (err) {
       console.error(err)
-      setActionError(err instanceof Error ? err.message : 'Não foi possível concluir a ação.')
+      const message = err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Não foi possível concluir a ação.'
+      setActionError(message)
     } finally {
       setBusy(false)
     }
@@ -252,7 +253,7 @@ export function HostView({ gameCode }: HostViewProps) {
           onWrong={() => run(() => resolveImageAnswer(content.image!.roundItemId, false))}
           onNext={() => run(() => nextImageItem(game.id))}
           onFinish={() => run(() => finishImageRound(game.id))}
-          total={5}
+          total={content.round?.item_count ?? content.image?.totalItems ?? 5}
           current={game.current_item}
         />
         </>
@@ -314,7 +315,7 @@ export function HostView({ gameCode }: HostViewProps) {
           onWrong={() => run(() => resolveAnagramAnswer(content.anagram!.roundItemId, false))}
           onNext={() => run(() => nextAnagramItem(game.id))}
           onFinish={() => run(() => finishAnagramRound(game.id))}
-          total={10}
+          total={content.round?.item_count ?? content.anagram?.totalItems ?? 10}
           current={game.current_item}
         />
         </>
