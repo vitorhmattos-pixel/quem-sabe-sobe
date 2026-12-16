@@ -1,11 +1,41 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Player } from '../../types/game'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Player, PlayerAnswer } from '../../types/game'
 
 export function sortedPlayers(players: Player[]) {
   return [...players].sort((a, b) => (a.position ?? 999) - (b.position ?? 999))
 }
 
-export function PositionBoard({ players, compact = false }: { players: Player[]; compact?: boolean }) {
+export function confirmedPlayerIds(answers: PlayerAnswer[], itemId: string) {
+  return new Set(answers.filter(a => a.round_item_id === itemId && ['confirmed', 'correct', 'incorrect'].includes(a.status)).map(a => a.player_id))
+}
+
+export function PositionBoard({ players, compact = false, responded }: { players: Player[]; compact?: boolean; responded?: ReadonlySet<string> }) {
+  const board = useRef<HTMLDivElement>(null)
+  const previousRects = useRef(new Map<string, DOMRect>())
+  const activeMoves = useRef(new Map<string, Animation>())
+  const orderKey = JSON.stringify(sortedPlayers(players).map(p => p.id))
+  useLayoutEffect(() => {
+    const root = board.current
+    if (!root) return
+    const next = new Map<string, DOMRect>()
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    root.querySelectorAll<HTMLElement>('[data-position-player]').forEach(node => {
+      const id = node.dataset.positionPlayer!
+      const old = previousRects.current.get(id)
+      activeMoves.current.get(id)?.cancel()
+      const rect = node.getBoundingClientRect()
+      next.set(id, rect)
+      if (old && !reduced && root.closest('.screen-page') && typeof node.animate === 'function') {
+        const x = old.left - rect.left, y = old.top - rect.top
+        if (Math.abs(x) + Math.abs(y) > 2) {
+          const animation = node.animate([{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.2,1)' })
+          activeMoves.current.set(id, animation)
+        }
+      }
+    })
+    previousRects.current = next
+  }, [orderKey])
+  useEffect(() => () => { activeMoves.current.forEach(a => a.cancel()); activeMoves.current.clear(); previousRects.current.clear() }, [])
   const previousPositions = useRef<Map<string, number | null>>(new Map())
   const initialized = useRef(false)
   const clearTimer = useRef<number | null>(null)
@@ -73,7 +103,7 @@ export function PositionBoard({ players, compact = false }: { players: Player[];
   }, [])
 
   return (
-    <div className={compact ? 'position-board compact' : 'position-board'}>
+    <div ref={board} className={compact ? 'position-board compact' : 'position-board'}>
       {sortedPlayers(players).map((player) => {
         const movement = movements[player.id]
         const movementClass = movement
@@ -81,10 +111,15 @@ export function PositionBoard({ players, compact = false }: { players: Player[];
           : ''
 
         return (
-          <div className={`position-pill${movementClass}`} key={player.id}>
+          <div className={`position-pill${movementClass}`} key={player.id} data-position-player={player.id}>
             <strong>{player.position ?? '-'}</strong>
             <span>{player.name}</span>
             <small>{player.score} pts</small>
+            {responded && (
+              <span className={`response-indicator ${responded.has(player.id) ? 'response-confirmed' : 'response-pending'}`}>
+                {responded.has(player.id) ? '✓ Respondeu' : '… Aguardando'}
+              </span>
+            )}
             {movement && (
               <em className="position-change" aria-live="polite">
                 {movement.direction === 'up'
@@ -101,7 +136,7 @@ export function PositionBoard({ players, compact = false }: { players: Player[];
   )
 }
 
-export function FinalRanking({ players }: { players: Player[] }) {
+export function FinalRanking({ players, celebrate = false }: { players: Player[]; celebrate?: boolean }) {
   const ranked = useMemo(() => {
     const ordered = [...players].sort((a, b) => b.score - a.score || (a.position ?? 999) - (b.position ?? 999))
     let previousScore: number | null = null
@@ -115,9 +150,14 @@ export function FinalRanking({ players }: { players: Player[] }) {
   }, [players])
 
   return (
-    <div className="ranking">
+    <div className={`ranking${celebrate ? ' celebration-ranking' : ''}`}>
+      {celebrate && ranked.length > 0 && <>
+        <div className="winner-banner"><strong>{ranked.filter(p => p.rank === 1).length > 1 ? 'CAMPEÕES!' : 'CAMPEÃO!'}</strong><span>{ranked.filter(p => p.rank === 1).map(p => p.name).join(' • ')}</span></div>
+        <div className="celebration-podium">{ranked.filter(p => p.rank <= 3).map(p => <div key={p.id} className={`podium-place podium-${p.rank}`}><strong>{p.rank}º</strong><span>{p.name}</span><b>{p.score} pts</b></div>)}</div>
+        <div className="celebration-confetti" aria-hidden="true">{Array.from({length: 48}, (_, i) => <i key={i} style={{left: `${(i * 37) % 100}%`, background: ['#ffd36a','#a78bfa','#22d3ee','#86efac'][i % 4], animationDelay: `${(i % 12) * .12}s`, animationDuration: `${2.4 + (i % 5) * .22}s`}} />)}</div>
+      </>}
       {ranked.map((player) => (
-        <div className="ranking-row" key={player.id}>
+        <div className={`ranking-row${celebrate && player.rank === 1 ? " ranking-winner" : ""}`} key={player.id}>
           <strong>{player.rank}</strong>
           <span>{player.name}</span>
           <b>{player.score} pts</b>
@@ -408,12 +448,31 @@ export function WarmupSummary({
   )
 }
 
+function AnimatedPoints({ value }: { value: number }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(value); return }
+    let frame = 0
+    const start = performance.now()
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / 850)
+      setShown(Math.round(value * (1 - (1 - progress) ** 3)))
+      if (progress < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
+  return <span className={value > 0 ? 'animated-points' : ''}>+{shown} pts</span>
+}
+
 export function RoundPoints({
   players,
   points,
   roundNumber,
+  animate = false,
 }: {
   players: Player[]
+  animate?: boolean
   points: { playerId: string; points: number }[]
   roundNumber: number
 }) {
@@ -427,7 +486,7 @@ export function RoundPoints({
         {sortedPlayers(players).map((player) => (
           <div className="round-points-row" key={player.id}>
             <strong>{player.name}</strong>
-            <span>+{byPlayer.get(player.id) ?? 0} pts</span>
+            <>{animate ? <AnimatedPoints key={`${roundNumber}:${player.id}`} value={byPlayer.get(player.id) ?? 0} /> : <span>+{byPlayer.get(player.id) ?? 0} pts</span>}</>
           </div>
         ))}
       </div>

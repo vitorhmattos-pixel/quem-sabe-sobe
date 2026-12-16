@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useGameSession } from '../../hooks/useGameSession'
 import {
+  debugJumpRound,
   createAnagramRound,
   createImageRound,
   createMultipleChoiceRound,
@@ -28,7 +29,9 @@ import {
   resolveAnagramAnswer,
   resolveImageAnswer,
   resolveWarmupAnswer,
-  setSpeedResultStage,
+  advanceSpeedReview,
+  getSpeedReview,
+  type SpeedReview,
   startGame,
   validateMultipleChoiceItem,
   type CurrentAnagramItem,
@@ -39,7 +42,7 @@ import {
   type WarmupQuestion,
 } from '../../lib/games'
 import type { PlayerAnswer, Round } from '../../types/game'
-import { ErrorBox, FinalRanking, PositionBoard, RoundIntro, RoundPoints } from './shared'
+import { ErrorBox, FinalRanking, PositionBoard, confirmedPlayerIds, RoundIntro, RoundPoints } from './shared'
 
 interface HostViewProps {
   gameCode: string
@@ -55,6 +58,7 @@ type HostContent = {
   speedResults: SpeedPlayerResult[]
   speedRemaining: number
   speedResultStage: number
+  review: SpeedReview | null
   roundPoints: RoundPoint[]
 }
 
@@ -68,6 +72,7 @@ const emptyContent: HostContent = {
   speedResults: [],
   speedRemaining: 60,
   speedResultStage: 0,
+  review: null,
   roundPoints: [],
 }
 
@@ -75,6 +80,8 @@ export function HostView({ gameCode }: HostViewProps) {
   const session = useGameSession(gameCode, 900)
   const { game, players, isHost, reload } = session
   const [content, setContent] = useState<HostContent>(emptyContent)
+  const [debugEnabled, setDebugEnabled] = useState(false)
+  const [debugRound, setDebugRound] = useState(5)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [, forceClock] = useState(0)
@@ -107,6 +114,7 @@ export function HostView({ gameCode }: HostViewProps) {
           next.speedResults = results
           next.speedRemaining = Math.max(0, Math.min(60, remaining))
           next.speedResultStage = resultStage
+          if (remaining <= 0) next.review = await getSpeedReview(game.id)
         }
       } else if (game.status === 'final_round' || game.status === 'finished') {
         next.speedResults = await getSpeedResults(game.id)
@@ -191,6 +199,20 @@ export function HostView({ gameCode }: HostViewProps) {
       <div className="host-toolbar">
         <button className="secondary-button" onClick={() => window.open(`/screen/${game.code}`, '_blank')}>Abrir tela principal</button>
       </div>
+
+      <details className="round-panel" style={{ marginBottom: 16 }}>
+        <summary>Modo de teste (Debug)</summary>
+        <label><input type="checkbox" checked={debugEnabled} onChange={e => setDebugEnabled(e.target.checked)} /> Habilitar ferramentas de teste</label>
+        {debugEnabled && <div>
+          <p>Reinicia o progresso e a pontuação desta sessão. Mantém os jogadores e os conteúdos planejados. As posições seguem a ordem de entrada.</p>
+          <select aria-label="Rodada de teste" value={debugRound} onChange={e => setDebugRound(Number(e.target.value))}>
+            {['Aquecimento', '1 — Imagens', '2 — Múltipla escolha', '3 — Anagramas', '4 — Perguntas', '5 — Prova final'].map((label, index) => <option key={index} value={index}>{label}</option>)}
+          </select>
+          <button className="secondary-button" disabled={busy || players.length < 2 || game.status === 'cancelled'} onClick={() => {
+            if (window.confirm('Apagar o progresso e a pontuação desta sessão e ir para a rodada selecionada?')) void run(() => debugJumpRound(game.id, debugRound))
+          }}>Ir para a rodada / reiniciar</button>
+        </div>}
+      </details>
 
       {game.status === 'waiting' && (
         <>
@@ -335,15 +357,11 @@ export function HostView({ gameCode }: HostViewProps) {
               <h3>Rodada 5 — 60 segundos</h3>
               {speedRemaining > 0 ? (
                 <p>Rodada em andamento. Os resultados permanecem ocultos.</p>
-              ) : content.speedResultStage === 0 ? (
-                <button className="primary-button" disabled={busy} onClick={() => run(() => setSpeedResultStage(game.id, 1))}>
-                  Mostrar quantidade respondida
-                </button>
-              ) : content.speedResultStage === 1 ? (
+              ) : (content.review?.stage ?? 0) < 2 ? (
                 <>
-                  <p>A quantidade respondida está sendo exibida na tela principal.</p>
-                  <button className="primary-button" disabled={busy} onClick={() => run(() => setSpeedResultStage(game.id, 2))}>
-                    Mostrar acertos
+                  {content.review?.index ? <p>Pergunta {content.review.index} de {content.review.total}: {content.review.question}</p> : null}
+                  <button className="primary-button" disabled={busy} onClick={() => run(() => advanceSpeedReview(game.id, content.review))}>
+                    {!content.review ? 'Mostrar quantidade respondida' : content.review.index === 0 ? (content.review.total ? 'Iniciar revisão das perguntas' : 'Mostrar acertos') : !content.review.revealed ? 'Revelar respostas' : content.review.index < content.review.total ? 'Próxima pergunta' : 'Mostrar acertos'}
                   </button>
                 </>
               ) : (
@@ -370,7 +388,7 @@ export function HostView({ gameCode }: HostViewProps) {
       )}
 
       {game.status !== 'waiting' && game.status !== 'final_round' && game.status !== 'finished' && game.current_round > 0 && (
-        <PositionBoard players={players} />
+        <PositionBoard players={players} responded={game.status === 'playing' && (game.current_round === 2 || game.current_round === 4) && content.multiple?.status === 'active' && content.multiple.sequence === game.current_item ? confirmedPlayerIds(content.answers, content.multiple.roundItemId) : undefined} />
       )}
       <ErrorBox message={actionError ?? session.error} />
     </Shell>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { goToHost } from '../../lib/routes'
+import './AdminPlans.css'
 
 type Plan = { id: string; name: string; player_limit: number }
 type Kind = 'question' | 'image' | 'anagram'
@@ -21,6 +22,10 @@ export function AdminPlans() {
  const [name,setName]=useState('')
  const [limit,setLimit]=useState(2)
  const [round,setRound]=useState(0)
+ const [expanded,setExpanded]=useState(true)
+ const [search,setSearch]=useState('')
+ const [category,setCategory]=useState('')
+ const [difficulty,setDifficulty]=useState('')
  const [items,setItems]=useState<Item[]>([])
  const [catalog,setCatalog]=useState<Record<Kind,Catalog[]>>({question:[],image:[],anagram:[]})
  const [choice,setChoice]=useState('')
@@ -72,7 +77,7 @@ export function AdminPlans() {
  async function create() {await run(async()=>{
   const {data,error}=await supabase.from('planned_games').insert({name:name.trim(),player_limit:limit}).select('id').single()
   if(error)throw error
-  await loadPlans();selectPlan(data.id);setName('')
+  await loadPlans();setPlanId(data.id);setEditName(name.trim());setEditLimit(limit);setChoice('');setReplacing(null);await loadItems(data.id);setName('')
  })}
  function selectPlan(id:string) {
   setPlanId(id);setItemsReady(false);setItems([]);setReplacing(null);setReplacement('');setChoice('')
@@ -133,7 +138,8 @@ export function AdminPlans() {
  }
  const roundProgress=rounds.map(r=>({number:r.number,name:r.name,have:items.filter(i=>i.round_number===r.number).length,need:requiredCount(r.number)}))
  const missingRounds=roundProgress.filter(r=>r.need<1||r.have!==r.need)
- const canLaunch=itemsReady&&settingsReady&&missingRounds.length===0
+ const detailsDirty=!!planId && plans.some(p=>p.id===planId&&(p.name!==editName.trim()||p.player_limit!==editLimit))
+ const canLaunch=itemsReady&&settingsReady&&!detailsDirty&&missingRounds.length===0
  async function autoComplete() {if(!planId||!itemsReady||!settingsReady)return;await run(async()=>{
   // Preserve manually selected items. Reject overfilled rounds rather than deleting choices.
   const excess=roundProgress.filter(r=>r.have>r.need)
@@ -177,32 +183,28 @@ export function AdminPlans() {
   selectPlan('');await loadPlans()
  })}
  function titleOf(i:Item){return catalog[i.content_type].find(c=>c.id===i.content_id)?.title??i.content_id}
- return <div><h1>Partidas planejadas</h1><p>Configure o conteúdo antecipadamente. Escolha os itens de cada rodada e inicie uma partida usando a configuração salva.</p>
- {error&&<p role="alert" className="error-box">{error}</p>}{notice&&<p role="status">{notice}</p>}
- <section className="game-card"><h2>Criar configuração</h2><input aria-label="Nome da partida" placeholder="Nome da partida" value={name} onChange={e=>setName(e.target.value)}/>
- <label> Jogadores <select value={limit} onChange={e=>setLimit(Number(e.target.value))}>{[2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
- <button disabled={busy||!name.trim()} onClick={()=>void create()}>Criar</button></section>
- <section className="game-card"><h2>Configurações salvas</h2><select aria-label="Selecionar configuração" value={planId} onChange={e=>selectPlan(e.target.value)}><option value="">Selecione uma configuração</option>{plans.map(p=><option key={p.id} value={p.id}>{p.name} ({p.player_limit} jogadores)</option>)}</select>
- {planId&&<>{(!itemsReady||!settingsReady)&&<p role="status">Carregando configuração e regras das rodadas...</p>}{itemsReady&&settingsReady&&<div className="game-card"><h3>Validação da partida</h3><ul>{roundProgress.map(r=><li key={r.number}>{r.name}: <strong>{r.have} / {r.need}</strong> — {r.need<1?'Regra indisponível':r.have===r.need?'Pronta':r.have<r.need?`Faltam ${r.need-r.have}`:`Remova ${r.have-r.need}`}</li>)}</ul>{missingRounds.length>0&&<p role="alert" className="error-box">Complete as rodadas antes de iniciar.</p>}</div>}<button disabled={busy||!itemsReady||!settingsReady} onClick={()=>void autoComplete()}>Completar todas as rodadas automaticamente</button> <button className="primary-button" disabled={busy||!canLaunch} onClick={()=>void launchPlan()}>Iniciar partida planejada</button> <button disabled={busy} onClick={()=>void duplicate()}>Duplicar</button> <button disabled={busy} onClick={()=>void deletePlan()}>Excluir</button></>}</section>
- {planId&&<section className="game-card"><h2>Editar partida</h2>
- <label>Nome <input aria-label="Editar nome da partida" value={editName} onChange={e=>setEditName(e.target.value)} maxLength={120}/></label>
- <label>Jogadores <select value={editLimit} onChange={e=>setEditLimit(Number(e.target.value))}>{[2,3,4,5,6].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
- <button disabled={busy||!editName.trim()} onClick={()=>void saveDetails()}>Salvar alterações</button>
- <p>Você pode editar os itens abaixo. As alterações nos itens são salvas imediatamente. Ao iniciar, uma cópia da configuração é congelada para aquela partida.</p></section>}
- {planId&&<section className="game-card"><h2>Itens da partida</h2><label>Rodada <select value={round} onChange={e=>{setRound(Number(e.target.value));setChoice('')}}>{rounds.map(r=><option value={r.number} key={r.number}>{r.name} ({items.filter(i=>i.round_number===r.number).length})</option>)}</select></label>
- <ol>{selected.map((i,index)=><li key={i.id} style={{marginBottom:12}}>
- <strong>{titleOf(i)}</strong>{' '}
- <button disabled={busy||index===0} onClick={()=>void moveItem(i.id,-1)} aria-label={'Subir '+titleOf(i)}>↑</button>{' '}
- <button disabled={busy||index===selected.length-1} onClick={()=>void moveItem(i.id,1)} aria-label={'Descer '+titleOf(i)}>↓</button>{' '}
- <button disabled={busy} onClick={()=>{setReplacing(replacing===i.id?null:i.id);setReplacement('')}}>Substituir</button>{' '}
- <button disabled={busy} onClick={()=>void remove(i.id)}>Remover</button>
- {replacing===i.id&&<div><label>Novo conteúdo <select value={replacement} onChange={e=>setReplacement(e.target.value)}><option value="">Selecione um substituto</option>{catalog[i.content_type].filter(c=>!used.has(i.content_type+':'+c.id)).map(c=><option key={c.id} value={c.id}>{c.title} — {c.category??'Sem categoria'} — Nível {c.difficulty??'?'}</option>)}</select></label>{' '}
- <button disabled={busy||!replacement} onClick={()=>void replaceItem(i.id)}>Confirmar substituição</button>{' '}
- <button disabled={busy} onClick={()=>setReplacing(null)}>Cancelar</button></div>}
- </li>)}</ol>
- <p>Disponíveis nesta categoria de rodada: {catalog[current.type].filter(c=>!used.has(current.type+':'+c.id)).length} de {catalog[current.type].length}</p>
- <label>Adicionar item <select value={choice} onChange={e=>setChoice(e.target.value)}><option value="">Selecione um item ainda não usado</option>{catalog[current.type].filter(c=>!used.has(current.type+':'+c.id)).map(c=><option key={c.id} value={c.id}>{c.title} — {c.category??'Sem categoria'} — Nível {c.difficulty??'?'}</option>)}</select></label>
- <button disabled={busy||!choice} onClick={()=>void add()}>Adicionar à rodada</button>
- <p>Os mesmos itens não podem ser usados duas vezes nesta partida, mesmo em rodadas diferentes.</p></section>}
- </div>
+ const available=catalog[current.type].filter(c=>!used.has(current.type+':'+c.id))
+ const filtered=available.filter(c=>(!search||`${c.title} ${c.category??''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))&&(!category||c.category===category)&&(!difficulty||String(c.difficulty)===difficulty))
+ const categories=[...new Set(available.map(c=>c.category).filter((c):c is string=>!!c))].sort()
+ const levels=[...new Set(available.map(c=>c.difficulty).filter((d):d is number=>d!==null))].sort((a,b)=>a-b)
+ const ready=itemsReady&&settingsReady
+ return <div className="qss-plans">
+ <header className="qp-heading"><span className="qp-eyebrow">ADMINISTRAÇÃO / PLANEJAMENTO</span><h1>Partidas planejadas</h1><p>Prepare, revise e organize os conteúdos antes de jogar.</p></header>
+ {error&&<p role="alert" className="error-box">{error}</p>}{notice&&<p role="status" className="qp-notice">{notice}</p>}
+ <div className="qp-layout"><aside className="qp-side">
+ <section className="qp-panel"><h2>Minhas partidas <small>{plans.length}</small></h2><div className="qp-plan-list">{plans.map(p=><button key={p.id} disabled={busy} className={'qp-plan '+(p.id===planId?'active':'')} onClick={()=>selectPlan(p.id)}><strong>{p.name}</strong><small>{p.player_limit} jogadores</small></button>)}{!plans.length&&<p>Nenhuma configuração salva.</p>}</div></section>
+ <section className="qp-panel"><h2>Nova partida</h2><label>Nome<input placeholder="Ex.: Noite de jogos" value={name} onChange={e=>setName(e.target.value)}/></label><label>Jogadores<select value={limit} onChange={e=>setLimit(Number(e.target.value))}>{[2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label><button className="qp-primary" disabled={busy||!name.trim()} onClick={()=>void create()}>+ Criar partida</button></section></aside>
+ <main className="qp-main">{!planId?<section className="qp-panel qp-empty"><h2>Selecione uma partida</h2><p>Escolha uma configuração ao lado ou crie uma nova.</p></section>:<>
+ <section className="qp-panel"><div className="qp-top"><div><span className="qp-eyebrow">CONFIGURAÇÃO</span><h2>{plans.find(p=>p.id===planId)?.name??editName}</h2></div><span className={'qp-status '+(canLaunch?'ok':'')}>{!ready?'Carregando':canLaunch?'Pronta para jogar':'Em preparação'}</span></div>
+ <div className="qp-fields"><label>Nome<input value={editName} maxLength={120} onChange={e=>setEditName(e.target.value)}/></label><label>Jogadores<select value={editLimit} onChange={e=>setEditLimit(Number(e.target.value))}>{[2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label><button disabled={busy||!editName.trim()||!detailsDirty} onClick={()=>void saveDetails()}>Salvar dados</button></div>
+ <div className="qp-stats"><div><small>Jogadores</small><strong>{editLimit}</strong></div><div><small>Conteúdos</small><strong>{items.length}/{roundProgress.reduce((a,r)=>a+r.need,0)}</strong></div><div><small>Etapas completas</small><strong>{ready?6-missingRounds.length:0}/6</strong></div></div></section>
+ <section className="qp-panel"><div className="qp-top"><div><h2>Configuração das rodadas</h2><p>Abra uma etapa para revisar seus conteúdos.</p></div><button className="qp-primary" disabled={busy||!ready||detailsDirty} onClick={()=>void autoComplete()}>Completar automaticamente</button></div>
+ {!ready&&<p role="status">Carregando conteúdos e regras...</p>}
+ {roundProgress.map(r=><div className="qp-round" key={r.number}><button className="qp-round-head" disabled={busy} aria-expanded={expanded&&round===r.number} onClick={()=>{setExpanded(round!==r.number||!expanded);setRound(r.number);setChoice('');setReplacing(null);setSearch('');setCategory('');setDifficulty('')}}><span className="qp-number">{String(r.number).padStart(2,'0')}</span><span className="qp-round-title"><strong>{r.name}</strong><small>{!ready||r.need<1?'Carregando regra':r.have===r.need?'Completa':r.have<r.need?`Faltam ${r.need-r.have}`:`Remova ${r.have-r.need}`}</small></span><span className={r.have===r.need&&r.need>0?'qp-good':''}>{r.have}/{r.need}</span><span>{expanded&&round===r.number?'▴':'▾'}</span></button><div className="qp-progress"><span className={r.have>r.need?'excess':''} style={{width:`${r.need?Math.min(100,100*r.have/r.need):0}%`}}/></div>
+ {expanded&&round===r.number&&<div className="qp-round-body"><h3>Itens selecionados</h3>{!selected.length&&<p>Nenhum item selecionado.</p>}<ol className="qp-items">{selected.map((i,index)=><li key={i.id}><div className="qp-item"><span className="qp-index">{index+1}</span><div className="qp-item-title"><strong>{titleOf(i)}</strong><small>{catalog[i.content_type].find(c=>c.id===i.content_id)?.category??'Sem categoria'}</small></div><div className="qp-actions"><button disabled={busy||index===0} onClick={()=>void moveItem(i.id,-1)} aria-label={'Subir '+titleOf(i)}>↑</button><button disabled={busy||index===selected.length-1} onClick={()=>void moveItem(i.id,1)} aria-label={'Descer '+titleOf(i)}>↓</button><button disabled={busy} onClick={()=>{setReplacing(replacing===i.id?null:i.id);setReplacement('')}}>Substituir</button><button className="qp-danger" disabled={busy} onClick={()=>void remove(i.id)}>Remover</button></div></div>
+ {replacing===i.id&&<div className="qp-replace"><label>Novo conteúdo<select value={replacement} onChange={e=>setReplacement(e.target.value)}><option value="">Selecione um substituto</option>{available.map(c=><option key={c.id} value={c.id}>{c.title} — {c.category??'Sem categoria'} — Nível {c.difficulty??'?'}</option>)}</select></label><button disabled={busy||!replacement} onClick={()=>void replaceItem(i.id)}>Confirmar</button><button disabled={busy} onClick={()=>setReplacing(null)}>Cancelar</button></div>}</li>)}</ol>
+ <div className="qp-catalog"><h3>Adicionar do catálogo <small>{filtered.length} disponíveis</small></h3><div className="qp-filters"><input aria-label="Buscar conteúdo" placeholder="Buscar conteúdo..." value={search} onChange={e=>{setSearch(e.target.value);setChoice('')}}/><select aria-label="Categoria" value={category} onChange={e=>{setCategory(e.target.value);setChoice('')}}><option value="">Todas as categorias</option>{categories.map(c=><option key={c}>{c}</option>)}</select><select aria-label="Dificuldade" value={difficulty} onChange={e=>{setDifficulty(e.target.value);setChoice('')}}><option value="">Todos os níveis</option>{levels.map(d=><option key={d} value={d}>Nível {d}</option>)}</select></div><div className="qp-add"><select aria-label="Adicionar item" value={choice} onChange={e=>setChoice(e.target.value)}><option value="">Selecione um conteúdo</option>{filtered.map(c=><option key={c.id} value={c.id}>{c.title} — {c.category??'Sem categoria'} — Nível {c.difficulty??'?'}</option>)}</select><button disabled={busy||!choice} onClick={()=>void add()}>+ Adicionar</button></div></div></div>}</div>)}
+ <p className="qp-help">Os itens são salvos imediatamente. Não é permitido repetir o mesmo conteúdo na partida.</p></section>
+ <footer className="qp-panel qp-footer"><div><button disabled={busy||!ready||detailsDirty} onClick={()=>void duplicate()}>Duplicar</button> <button className="qp-danger" disabled={busy} onClick={()=>void deletePlan()}>Excluir</button></div><div><small>{detailsDirty?'Salve os dados da partida antes de iniciar.':canLaunch?'Tudo pronto para jogar.':'Complete todas as etapas para iniciar.'}</small><button className="qp-primary" disabled={busy||!canLaunch} onClick={()=>void launchPlan()}>▶ Iniciar partida</button></div></footer>
+ </>}</main></div></div>
 }

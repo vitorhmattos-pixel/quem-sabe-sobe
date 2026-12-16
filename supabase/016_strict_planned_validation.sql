@@ -2,7 +2,7 @@
 BEGIN;
 CREATE OR REPLACE FUNCTION public.create_planned_game(p_plan_id uuid)
 RETURNS public.games LANGUAGE plpgsql SECURITY DEFINER SET search_path='public' AS $$
-DECLARE p public.planned_games; g public.games; n integer; r integer; needed integer; v_type public.round_type;
+DECLARE p public.planned_games; g public.games; n integer; r integer; needed integer; v_type text;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Acesso administrativo necessário.'; END IF;
  SELECT * INTO p FROM public.planned_games WHERE id=p_plan_id AND owner_id=auth.uid() FOR UPDATE;
@@ -12,15 +12,8 @@ BEGIN
   SELECT count(*) INTO n FROM public.planned_game_items WHERE plan_id=p.id AND round_number=r;
   IF r=0 THEN needed:=p.player_limit-1;
   ELSE
-   v_type := (
-        CASE
-            WHEN r = 1 THEN 'image'
-            WHEN r = 3 THEN 'anagram'
-            WHEN r = 5 THEN 'speed'
-            ELSE 'multiple_choice'
-        END
-    )::public.round_type;
-   SELECT default_item_count INTO needed FROM public.round_type_settings WHERE type=v_type;
+   v_type:=CASE WHEN r=1 THEN 'image' WHEN r=3 THEN 'anagram' WHEN r=5 THEN 'speed' ELSE 'multiple_choice' END;
+   SELECT default_item_count INTO needed FROM public.round_type_settings WHERE type::text=v_type;
    IF needed IS NULL OR needed<1 THEN RAISE EXCEPTION 'Regra da rodada % (%) não encontrada ou inválida.',r,v_type; END IF;
   END IF;
   IF n<needed THEN RAISE EXCEPTION 'Rodada % incompleta: % de % itens configurados.',r,n,needed; END IF;

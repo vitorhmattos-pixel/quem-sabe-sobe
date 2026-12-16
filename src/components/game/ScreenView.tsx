@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useShowAudio, type Cue } from './showEffects'
 import { QRCodeSVG } from 'qrcode.react'
 import { useGameSession } from '../../hooks/useGameSession'
 import {
@@ -11,6 +12,8 @@ import {
   getRoundPoints,
   getSpeedRemainingSeconds,
   getSpeedResultStage,
+  getSpeedReview,
+  type SpeedReview,
   getSpeedResults,
   type CurrentAnagramItem,
   type CurrentImageItem,
@@ -21,7 +24,7 @@ import {
   type WarmupResult,
 } from '../../lib/games'
 import type { PlayerAnswer } from '../../types/game'
-import { AnagramReveal, ErrorBox, FinalRanking, ImageReveal, PositionBoard, RoundIntro, RoundPoints, WarmupResultCard, WarmupSummary } from './shared'
+import { AnagramReveal, ErrorBox, FinalRanking, ImageReveal, PositionBoard, confirmedPlayerIds, RoundIntro, RoundPoints, WarmupResultCard, WarmupSummary } from './shared'
 
 interface ScreenViewProps {
   gameCode: string
@@ -38,6 +41,7 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
   const [answers, setAnswers] = useState<PlayerAnswer[]>([])
   const [speedResults, setSpeedResults] = useState<SpeedPlayerResult[]>([])
   const [speedRemaining, setSpeedRemaining] = useState(60)
+  const [review, setReview] = useState<SpeedReview | null>(null)
   const [speedResultStage, setSpeedResultStage] = useState(0)
   const [roundPoints, setRoundPoints] = useState<RoundPoint[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -55,6 +59,7 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
       let nextSpeedResults: SpeedPlayerResult[] = []
       let nextSpeedRemaining = 60
       let nextSpeedResultStage = 0
+      let nextReview: SpeedReview | null = null
       let nextRoundPoints: RoundPoint[] = []
 
       if (game.status === 'warming_up') {
@@ -85,6 +90,7 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
           nextSpeedResults = results
           nextSpeedRemaining = Math.max(0, Math.min(60, remaining))
           nextSpeedResultStage = resultStage
+          if (remaining <= 0) nextReview = await getSpeedReview(game.id)
         }
       } else if (game.status === 'final_round' || game.status === 'finished') {
         nextSpeedResults = await getSpeedResults(game.id)
@@ -100,7 +106,8 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
       setAnswers(nextAnswers)
       setSpeedResults(nextSpeedResults)
       setSpeedRemaining(nextSpeedRemaining)
-      setSpeedResultStage(nextSpeedResultStage)
+      setSpeedResultStage(nextReview?.stage ?? nextSpeedResultStage)
+      setReview(nextReview)
       setRoundPoints(nextRoundPoints)
       setError(null)
     } catch (err) {
@@ -130,6 +137,31 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
     return () => window.clearInterval(timer)
   }, [])
 
+  const round = game?.current_round ?? 0
+  const item = game?.current_item ?? 0
+  const current = round === 1 ? image : round === 3 ? anagram : multiple
+  const count = multiple?.status === 'active' && multiple.sequence === item ? confirmedPlayerIds(answers, multiple.roundItemId).size : 0
+  let cue: Cue = 'question'
+  let event = ''
+  const prefix = `${game?.id}:${game?.status}:${round}:${item}`
+  if (game?.status === 'finished' || game?.status === 'final_round') { cue = 'win'; event = `${game.id}:win` }
+  else if (game?.status === 'playing' || game?.status === 'warming_up') {
+    if (item === 0) { cue = 'intro'; event = prefix }
+    else if (round === 5 && game.status === 'playing') {
+      if (speedRemaining > 0) { cue = speedRemaining <= 10 ? 'tick' : 'question'; event = `${prefix}:${speedRemaining <= 10 ? speedRemaining : 'running'}` }
+      else { cue = speedResultStage === 0 ? 'end' : speedResultStage >= 2 ? 'points' : review?.revealed ? 'reveal' : 'question'; event = `${prefix}:${speedResultStage}:${review?.index ?? 0}:${review?.revealed ?? false}` }
+    } else if (game.status === 'warming_up') {
+      cue = warmup ? 'question' : warmupResults.length ? (warmupResults.at(-1)?.correct ? 'correct' : 'wrong') : 'question'
+      event = warmup || warmupResults.length ? `${prefix}:${warmup?.roundItemId ?? 'result'}:${warmupResults.length}` : ''
+    } else if (current?.sequence === item) {
+      cue = current.status === 'result' ? (round === 1 || round === 3 ? ((round === 1 ? image?.resultCorrect : anagram?.resultCorrect) === true ? 'correct' : (round === 1 ? image?.resultCorrect : anagram?.resultCorrect) === false ? 'wrong' : 'reveal') : 'reveal') : count ? 'confirm' : 'question'
+      event = `${prefix}:${current.roundItemId}:${current.status}:${count}`
+    }
+  }
+  const musicMode = !game || game.status === 'cancelled' ? 'off' : game.status === 'waiting' ? 'lobby' : game.status === 'finished' || game.status === 'final_round' ? 'win' : round === 5 && item > 0 ? (speedRemaining > 0 ? 'speed' : 'review') : 'play'
+  const audio = useShowAudio(event, cue, musicMode)
+  const visualKey = `${game?.id}:${game?.status === "finished" || game?.status === "final_round" ? "celebration" : game?.status}:${round}:${item}`
+
   if (session.loading && !game) return <ScreenShell><p>Carregando partida...</p></ScreenShell>
   if (session.error && !game) return <ScreenShell><ErrorBox message={session.error} /></ScreenShell>
   if (!game) return <ScreenShell><p>Partida não encontrada.</p></ScreenShell>
@@ -140,7 +172,9 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
   const confirmed = answers.filter((a) => ['confirmed', 'correct', 'incorrect'].includes(a.status)).length
 
   return (
-    <ScreenShell>
+    <ScreenShell audio={audio}>
+      <div className="show-stage" key={visualKey}>
+      {(game.status === 'playing' || game.status === 'warming_up') && item === 0 && <div className="show-round-title"><span>{round === 0 ? 'AQUECIMENTO' : `RODADA ${round}`}</span><strong>{['Prepare-se!', 'Imagens', 'Múltipla escolha', 'Anagramas', 'Perguntas', 'Prova final'][round]}</strong></div>}
       {game.status === 'waiting' && (
         <div className="screen-center">
           <p className="eyebrow">Entre na partida</p>
@@ -250,7 +284,7 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
                 </>
               )}
             </>
-          ) : game.current_item === 0 ? <><RoundPoints players={players} points={roundPoints} roundNumber={game.current_round - 1} /><RoundIntro roundNumber={game.current_round} /></> : <h2>Aguardando a próxima pergunta...</h2>}
+          ) : game.current_item === 0 ? <><RoundPoints animate players={players} points={roundPoints} roundNumber={game.current_round - 1} /><RoundIntro roundNumber={game.current_round} /></> : <h2>Aguardando a próxima pergunta...</h2>}
         </div>
       )}
 
@@ -312,7 +346,7 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
               )}
             </>
           ) : game.current_item === 0 ? (
-            <><RoundPoints players={players} points={roundPoints} roundNumber={2} /><RoundIntro roundNumber={3} /></>
+            <><RoundPoints animate players={players} points={roundPoints} roundNumber={2} /><RoundIntro roundNumber={3} /></>
           ) : (
             <h2>Aguardando o próximo anagrama...</h2>
           )}
@@ -323,10 +357,10 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
         <div className="screen-center">
           <p className="eyebrow">Rodada 5 — 60 segundos</p>
           {game.current_item === 0 ? (
-            <><RoundPoints players={players} points={roundPoints} roundNumber={4} /><RoundIntro roundNumber={5} /></>
+            <><RoundPoints animate players={players} points={roundPoints} roundNumber={4} /><RoundIntro roundNumber={5} /></>
           ) : speedRemaining > 0 ? (
             <>
-              <div className="screen-timer">{speedRemaining}s</div>
+              <div className={`screen-timer${speedRemaining <= 10 ? " show-urgent" : ""}`}>{speedRemaining}s</div>
               <p>Todos respondendo. Resultados ocultos.</p>
             </>
           ) : speedResultStage === 0 ? (
@@ -335,6 +369,13 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
               <h2>Tempo encerrado!</h2>
               <p>Aguardando o host revelar os resultados.</p>
             </>
+          ) : review && review.stage === 1 && review.index > 0 ? (
+            <div className="speed-review" key={review.index}>
+              <p className="eyebrow">Revisão {review.index} / {review.total} · Pergunta {review.sequence}</p>
+              <h2>{review.question}</h2>
+              <div className="speed-review-options">{(['A','B','C'] as const).map(option => <div key={option} className={review.revealed && review.correct === option ? 'review-correct' : ''}>{option} — {review.options[option]}</div>)}</div>
+              {review.revealed ? <div className="speed-grid">{review.answers.map(answer => <div key={answer.playerId} className={!answer.selected ? 'review-empty' : answer.correct ? 'review-correct' : 'review-wrong'}><strong>{answer.name}</strong><span>{answer.selected ? `${answer.selected} — ${review.options[answer.selected]}` : 'Não respondeu'}</span><small>{answer.selected ? answer.correct ? 'Acertou' : 'Errou' : 'Sem resposta'}</small></div>)}</div> : <p>Aguardando revelação das respostas...</p>}
+            </div>
           ) : (
             <>
               <h2>{speedResultStage === 1 ? 'Perguntas respondidas' : 'Resultado da rodada'}</h2>
@@ -353,19 +394,20 @@ export function ScreenView({ gameCode }: ScreenViewProps) {
       )}
 
       {(game.status === 'final_round' || game.status === 'finished') && (
-        <div className="screen-center"><p className="eyebrow">Resultado final</p><RoundPoints players={players} points={roundPoints} roundNumber={5} /><FinalRanking players={players} /></div>
+        <div className="screen-center"><p className="eyebrow">Resultado final</p><RoundPoints animate players={players} points={roundPoints} roundNumber={5} /><FinalRanking celebrate players={players} /></div>
       )}
 
-      {game.status !== 'waiting' && game.status !== 'final_round' && game.status !== 'finished' && <PositionBoard players={players} />}
+      </div>
+      {game.status !== 'waiting' && game.status !== 'final_round' && game.status !== 'finished' && <PositionBoard players={players} responded={game.status === 'playing' && (game.current_round === 2 || game.current_round === 4) && multiple?.status === 'active' && multiple.sequence === game.current_item ? confirmedPlayerIds(answers, multiple.roundItemId) : undefined} />}
       <ErrorBox message={error ?? session.error} />
     </ScreenShell>
   )
 }
 
-function ScreenShell({ children }: { children: React.ReactNode }) {
+function ScreenShell({ children, audio }: { children: React.ReactNode; audio?: ReturnType<typeof useShowAudio> }) {
   return (
     <main className="screen-page">
-      <header className="screen-header"><span>BALO GAMES</span><strong>Quem Sabe, Sobe</strong></header>
+      <header className="screen-header"><span>BALO GAMES</span><strong>Quem Sabe, Sobe</strong>{audio && <div className="show-audio"><button type="button" onClick={() => void audio.toggle()}>{audio.enabled ? "Silenciar" : "Ativar som"}</button><label>Música <input aria-label="Volume da música" type="range" min="0" max="1" step="0.05" value={audio.musicVolume} onChange={e => audio.setMusicVolume(Number(e.target.value))} /></label><label>Efeitos <input aria-label="Volume dos efeitos" type="range" min="0" max="1" step="0.05" value={audio.volume} onChange={e => audio.setVolume(Number(e.target.value))} /></label></div>}</header>
       <section className="screen-content">{children}</section>
     </main>
   )

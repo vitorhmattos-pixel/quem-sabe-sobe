@@ -1,0 +1,2 @@
+# Trilha e efeitos individuais
+Base: QSS-animacoes-sons. Sem migração SQL. No telão, Ativar som libera áudio Web Audio. Música e efeitos têm volumes separados. Trilha instrumental sintetizada em loop, com andamento por fase. Acerto/erro nas rodadas de imagens e anagramas usa result_correct já existente no banco; aquecimento mantém os efeitos individuais. Testar no navegador, inclusive acerto/erro nos extremos da classificação. Build completo não executado: xlsx ausente no cache npm.

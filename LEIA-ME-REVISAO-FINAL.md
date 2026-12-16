@@ -1,0 +1,3 @@
+# Revisão da prova final
+Execute supabase/018_speed_question_review.sql no Supabase existente antes de abrir esta versão. Não é necessário reset. Use uma nova partida ou reinicie a rodada 5 pelo Debug. Após os 60 segundos, o Host mostra a quantidade respondida, inicia a revisão, revela simultaneamente as respostas e avança até mostrar os acertos. Apenas perguntas respondidas por alguém entram na revisão. A pontuação permanece na função existente de encerramento. A revisão é persistida na rodada e o Debug apaga essa rodada ao reiniciar. Não misture o Host antigo com esta migração, pois o RPC antigo de avanço foi desabilitado.
+Validação: sintaxe TS/TSX e integridade do ZIP; build e execução SQL não testados (dependências indisponíveis no cache).

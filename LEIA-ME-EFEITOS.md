@@ -1,0 +1,2 @@
+# Efeitos do telão
+Base: QSS-indicadores-respostas. Sem migração SQL. Copie .env e execute npm.cmd install, npm.cmd run build, npm.cmd run dev. No telão clique Ativar som. Ajuste volume ou silencie. Os efeitos são sintetizados localmente via Web Audio. Teste abertura, perguntas, confirmações, revisão final, cronômetro e resultado. Sem mudanças nas regras. O build completo não foi executado por falta de xlsx no cache. Não há confetes, contador crescente ou deslocamento horizontal novo nesta versão.

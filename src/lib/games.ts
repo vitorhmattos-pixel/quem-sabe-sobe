@@ -41,6 +41,7 @@ export interface CurrentImageItem {
   selectedPlayerId: string | null
   selectedAt: string | null
   presentedAt: string | null
+  resultCorrect: boolean | null
   status: RoundItemStatus
 }
 
@@ -361,7 +362,7 @@ export async function getCurrentImageItem(gameId: string): Promise<CurrentImageI
   if (!round || round.status !== 'active') return null
   const { data: item, error } = await supabase
     .from('round_items')
-    .select('id,content_id,sequence,selected_player_id,selected_at,presented_at,status')
+    .select('id,content_id,sequence,selected_player_id,selected_at,presented_at,status,result_correct')
     .eq('round_id', round.id)
     .in('status', ['active', 'player_answering', 'result'])
     // Sempre pega o item mais recente da rodada. Isso evita a tela principal
@@ -389,6 +390,7 @@ export async function getCurrentImageItem(gameId: string): Promise<CurrentImageI
     selectedPlayerId: item.selected_player_id,
     selectedAt: item.selected_at,
     presentedAt: item.presented_at,
+    resultCorrect: item.result_correct ?? null,
     status: item.status as RoundItemStatus,
   }
 }
@@ -529,3 +531,24 @@ export async function getSpeedResults(gameId: string): Promise<SpeedPlayerResult
   if (error) throw error
   return (data ?? []) as SpeedPlayerResult[]
 }
+
+export const debugJumpRound = (gameId: string, roundNumber: number) => rpc('debug_jump_round', { p_game_id: gameId, p_round_number: roundNumber })
+
+export interface SpeedReview {
+  stage: number
+  index: number
+  total: number
+  revealed: boolean
+  question: string | null
+  sequence: number | null
+  options: Record<MultipleChoiceOption, string>
+  correct: MultipleChoiceOption | null
+  answers: { playerId: string; name: string; selected: MultipleChoiceOption | null; correct: boolean | null }[]
+}
+export async function getSpeedReview(gameId: string): Promise<SpeedReview | null> {
+  await ensureAnonymousAuth()
+  const { data, error } = await supabase.rpc('get_speed_review', { p_game_id: gameId })
+  if (error) throw error
+  return data as SpeedReview | null
+}
+export const advanceSpeedReview = (gameId: string, review: SpeedReview | null) => rpc<Round>('advance_speed_review', { p_game_id: gameId, p_stage: review?.stage ?? 0, p_index: review?.index ?? 0, p_revealed: review?.revealed ?? false })
