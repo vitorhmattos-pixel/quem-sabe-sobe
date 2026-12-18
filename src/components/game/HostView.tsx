@@ -237,6 +237,7 @@ export function HostView({ gameCode }: HostViewProps) {
             <div className="round-panel">
               <p className="eyebrow">Pergunta {content.warmup.sequence} / {content.warmup.totalItems}</p>
               <h3>{content.warmup.question}</h3>
+              {content.warmup.answer && <div className="warmup-host-answer"><strong>Resposta correta:</strong> {content.warmup.answer}</div>}
               {!selectedWarmup && <p>Aguardando alguém apertar...</p>}
               {selectedWarmup && (
                 <>

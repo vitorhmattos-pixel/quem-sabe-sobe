@@ -3,6 +3,7 @@ import { adminSignOut, getCurrentAuthUser, isCurrentUserAdmin } from '../../lib/
 import { AdminLogin } from './AdminLogin'
 
 const AdminDashboard = lazy(() => import('./AdminDashboard').then((module) => ({ default: module.AdminDashboard })))
+const AdminWarmupQuestions = lazy(() => import('./AdminWarmupQuestions').then((module) => ({ default: module.AdminWarmupQuestions })))
 const AdminQuestions = lazy(() => import('./AdminQuestions').then((module) => ({ default: module.AdminQuestions })))
 const AdminAnagrams = lazy(() => import('./AdminAnagrams').then((module) => ({ default: module.AdminAnagrams })))
 const AdminImages = lazy(() => import('./AdminImages').then((module) => ({ default: module.AdminImages })))
@@ -10,7 +11,7 @@ const AdminSettings = lazy(() => import('./AdminSettings').then((module) => ({ d
 const AdminPlans = lazy(() => import('./AdminPlans').then((module) => ({ default: module.AdminPlans })))
 const AdminImport = lazy(() => import('./AdminImport').then((module) => ({ default: module.AdminImport })))
 
-export type AdminPage = 'dashboard' | 'questions' | 'anagrams' | 'images' | 'import' | 'settings' | 'plans'
+export type AdminPage = 'dashboard' | 'warmup' | 'questions' | 'anagrams' | 'images' | 'import' | 'settings' | 'plans'
 
 interface AdminViewProps {
   page: AdminPage
@@ -74,7 +75,8 @@ export function AdminView({ page }: AdminViewProps) {
 
         <nav>
           <a className={page === 'dashboard' ? 'active' : ''} href="/admin/dashboard">Dashboard</a>
-          <a className={page === 'questions' ? 'active' : ''} href="/admin/questions">Perguntas</a>
+          <a className={page === 'warmup' ? 'active' : ''} href="/admin/warmup">Aquecimento</a>
+          <a className={page === 'questions' ? 'active' : ''} href="/admin/questions">Múltipla escolha</a>
           <a className={page === 'anagrams' ? 'active' : ''} href="/admin/anagrams">Anagramas</a>
           <a className={page === 'images' ? 'active' : ''} href="/admin/images">Imagens</a>
           <a className={page === 'plans' ? 'active' : ''} href="/admin/plans">Partidas planejadas</a>
@@ -93,6 +95,7 @@ export function AdminView({ page }: AdminViewProps) {
         {error && <p className="error-box">{error}</p>}
         <Suspense fallback={<p>Carregando área administrativa...</p>}>
           {page === 'dashboard' ? <AdminDashboard />
+            : page === 'warmup' ? <AdminWarmupQuestions />
             : page === 'questions' ? <AdminQuestions />
               : page === 'anagrams' ? <AdminAnagrams />
                 : page === 'images' ? <AdminImages />

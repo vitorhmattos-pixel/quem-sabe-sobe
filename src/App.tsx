@@ -98,6 +98,7 @@ function App() {
     '/admin': 'dashboard',
     '/admin/dashboard': 'dashboard',
     '/admin/plans': 'plans',
+    '/admin/warmup': 'warmup',
     '/admin/questions': 'questions',
     '/admin/anagrams': 'anagrams',
     '/admin/images': 'images',
@@ -160,7 +161,7 @@ function App() {
                         onClick={() => toggleCategory(option.category)}
                       >
                         <span>{option.category}</span>
-                        <small>P {option.questionCount} · I {option.imageCount} · A {option.anagramCount}</small>
+                        <small>AQ {option.warmupCount} · P {option.questionCount} · I {option.imageCount} · A {option.anagramCount}</small>
                       </button>
                     ))}
                   </div>

@@ -19,6 +19,7 @@ export interface WarmupResult {
 }
 
 export interface WarmupQuestion {
+  answer: string | null
   roundId: string
   roundItemId: string
   sequence: number
@@ -162,6 +163,7 @@ export interface ContentFilterOption {
   questionCount: number
   imageCount: number
   anagramCount: number
+  warmupCount: number
 }
 
 export type GameContentFilter = {
@@ -172,13 +174,14 @@ export type GameContentFilter = {
 
 export async function getContentFilterOptions(): Promise<ContentFilterOption[]> {
   await ensureAnonymousAuth()
-  const { data, error } = await supabase.rpc('get_content_filter_options')
+  const { data, error } = await supabase.rpc('get_content_filter_options_v2')
   if (error) throw error
   return (data ?? []).map((row: Record<string, unknown>) => ({
     category: String(row.category ?? ''),
     questionCount: Number(row.question_count ?? 0),
     imageCount: Number(row.image_count ?? 0),
     anagramCount: Number(row.anagram_count ?? 0),
+    warmupCount: Number(row.warmup_count ?? 0),
   }))
 }
 
@@ -344,7 +347,9 @@ export async function getCurrentWarmupQuestion(gameId: string): Promise<WarmupQu
   if (!item) return null
   const { data: question, error: questionError } = await supabase.rpc('get_warmup_content', { p_round_item_id: item.id })
   if (questionError) throw questionError
+  if (!question) throw new Error('Pergunta de aquecimento não encontrada.')
   return {
+    answer: typeof question.answer === 'string' ? question.answer : null,
     roundId: round.id,
     roundItemId: item.id,
     sequence: item.sequence,

@@ -97,7 +97,7 @@ export function AdminQuestions() {
       <div className="admin-page-heading">
         <div>
           <p className="admin-kicker">BANCO DE CONTEÚDO</p>
-          <h2>Perguntas</h2>
+          <h2>Múltipla escolha</h2>
           <p>Crie e organize as perguntas usadas nas rodadas de múltipla escolha e velocidade.</p>
         </div>
         <button className="admin-primary-action" onClick={openNew}>+ Nova pergunta</button>

@@ -26,7 +26,8 @@ export function AdminDashboard() {
       </div>
 
       <div className="admin-stat-grid">
-        <StatCard title="Perguntas" {...stats.questions} />
+        <StatCard title="Aquecimento" {...stats.warmup} />
+        <StatCard title="Múltipla escolha" {...stats.questions} />
         <StatCard title="Anagramas" {...stats.anagrams} />
         <StatCard title="Imagens" {...stats.images} />
       </div>

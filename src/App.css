@@ -565,7 +565,7 @@ button:hover:not(:disabled), .button-link:hover { transform: translateY(-1px); }
 
 .admin-stat-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -922,3 +922,8 @@ button:hover:not(:disabled), .button-link:hover { transform: translateY(-1px); }
 .celebration-confetti i { position: absolute; top: -20px; width: 8px; height: 13px; opacity: 0; animation: qss-confetti-fall linear 1 both; }
 @keyframes qss-confetti-fall { 0% { opacity: 1; transform: translateY(-20px) rotate(0); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(105vh) rotate(640deg); } }
 @media (prefers-reduced-motion: reduce) { .celebration-confetti { display: none; } .winner-banner, .screen-page .animated-points { animation: none; } }
+
+/* Catálogo de resposta única e gabarito privativo do host. */
+.admin-answer-preview:has(.warmup-answer-preview) { grid-template-columns: minmax(0, 1fr); }
+.admin-answer-preview .warmup-answer-preview { white-space: normal; overflow-wrap: anywhere; }
+.warmup-host-answer { padding: 12px 14px; margin: 12px 0; border: 1px solid rgba(34,197,94,.48); border-radius: 10px; background: rgba(34,197,94,.10); overflow-wrap: anywhere; }

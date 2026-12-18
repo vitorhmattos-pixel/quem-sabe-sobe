@@ -1,0 +1,98 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db = new PGlite();
+const exec = sql => db.exec(sql);
+const query = async (sql,params=[]) => (await db.query(sql,params)).rows;
+const scalar = async (sql,params=[]) => Object.values((await query(sql,params))[0]??{})[0];
+const host='10000000-0000-0000-0000-000000000001', player='10000000-0000-0000-0000-000000000002', player2='10000000-0000-0000-0000-000000000003', player3='10000000-0000-0000-0000-000000000004';
+async function actor(id){await query("select set_config('request.jwt.claim.sub',$1,false)",[id])}
+const skip=['002_dev_reset.sql'];
+try {
+await exec(`CREATE ROLE authenticated; CREATE ROLE anon; CREATE SCHEMA auth; CREATE SCHEMA storage;
+CREATE TABLE auth.users(id uuid PRIMARY KEY);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean);
+CREATE TABLE storage.objects(bucket_id text,name text);
+CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array(name,'/') $$;
+GRANT USAGE ON SCHEMA public, auth TO authenticated, anon;`);
+const path=new URL('../../supabase/',import.meta.url);
+for(const f of readdirSync(path).filter(f=>/^0\d\d.*\.sql$/.test(f)&&!skip.includes(f)&&!f.startsWith('019')).sort()){
+ await exec(readFileSync(new URL(f,path),'utf8')); console.log('migration',f);
+}
+await exec(`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO authenticated; INSERT INTO auth.users(id) VALUES ('${host}'),('${player}'),('${player2}'),('${player3}'); INSERT INTO public.admin_users(user_id) VALUES ('${host}')`);
+await actor(host);
+const qid=await scalar('select id from questions where difficulty=1 limit 1');
+const plan=await scalar("insert into planned_games(name,player_limit) values('Legado',3) returning id");
+await query("insert into planned_game_items(plan_id,round_number,content_type,content_id,sequence) values($1,0,'question',$2,1)",[plan,qid]);
+const legacyGame=await scalar("insert into games(code,status,player_limit,host_user_id,planned_game_id) values('OLD01','warming_up',2,$1,$2) returning id",[host,plan]);
+await query("insert into game_plan_items(game_id,round_number,sequence,content_type,content_id) values($1,0,1,'question',$2)",[legacyGame,qid]);
+const before=await scalar('select count(*) from questions');
+const migration=readFileSync(new URL('019_warmup_questions.sql',path),'utf8');
+// Simulate SQL editor executing explicit enum commit then schema transaction.
+await exec(migration); console.log('migration 019 OK');
+await exec(migration); console.log('migration 019 repeat OK');
+assert.equal(await scalar('select count(*) from questions'),before);
+assert.equal(await scalar('select count(*) from warmup_questions'),0);
+await exec("SET ROLE authenticated");
+const w1=await scalar("insert into warmup_questions(question,answer,category) values('Qual é a cor do céu?','Azul','Teste') returning id");
+const w2=await scalar("insert into warmup_questions(question,answer,category) values('Quantos dias tem uma semana?','Sete','Teste') returning id");
+const w3=await scalar("insert into warmup_questions(question,answer,category,active) values('Inativa','Não','Teste',false) returning id");
+await assert.rejects(query("insert into warmup_questions(question,answer,difficulty) values('Difícil','x',3)"));
+await assert.rejects(query("insert into planned_game_items(plan_id,round_number,content_type,content_id,sequence) values($1,0,'question',$2,2)",[plan,qid]),/Aquecimento deve/);
+await assert.rejects(query("insert into planned_game_items(plan_id,round_number,content_type,content_id,sequence) values($1,0,'warmup',$2,2)",[plan,w3]),/inativa/);
+await assert.rejects(query("insert into planned_game_items(plan_id,round_number,content_type,content_id,sequence) values($1,2,'warmup',$2,1)",[plan,w1]));
+await query("update planned_game_items set content_type='warmup',content_id=$1 where plan_id=$2 and round_number=0",[w1,plan]);
+await query("insert into planned_game_items(plan_id,round_number,content_type,content_id,sequence) values($1,0,'warmup',$2,2)",[plan,w2]);
+await assert.rejects(query('delete from warmup_questions where id=$1',[w1]),/vinculada/);
+await exec("RESET ROLE");
+await exec("update round_type_settings set default_item_count=1 where type<>'warmup'");
+for (const [r,table,kind,offset] of [[1,'images','image',0],[2,'questions','question',0],[3,'anagrams','anagram',0],[4,'questions','question',1],[5,'questions','question',2]]) {
+const id=await scalar(`select id from ${table} order by id offset ${offset} limit 1`);
+await query("insert into planned_game_items(plan_id,round_number,content_type,content_id,sequence) values($1,$2,$3,$4,1)",[plan,r,kind,id]);
+}
+await exec("SET ROLE authenticated");
+const g=await scalar('select (create_planned_game($1)).id',[plan]);
+await exec("RESET ROLE");
+assert.equal(await scalar("select count(*) from game_plan_items where game_id=$1 and round_number=0 and content_type='warmup'",[g]),2);
+await query("insert into players(game_id,name,user_id) values($1,'A',$2),($1,'B',$3),($1,'C',$4)",[g,player,player2,player3]);
+await query("select start_game($1)",[g]);
+const round=await scalar('select (create_warmup_round($1)).id',[g]);
+const item1=await scalar('select id from round_items where round_id=$1 and sequence=1',[round]);
+assert.equal(await scalar('select content_id from round_items where id=$1',[item1]),w1);
+assert.equal((await scalar('select get_warmup_content($1)',[item1])).answer,'Azul');
+await actor(player);
+await exec("SET ROLE authenticated");
+assert.equal(await scalar('select count(*) from warmup_questions'),0);
+assert.equal(Object.hasOwn(await scalar('select get_warmup_content($1)',[item1]),'answer'),false);
+await query('select claim_warmup_answer($1)',[item1]);
+await actor(host);
+await query('select resolve_warmup_answer($1,true)',[item1]);
+const item2=await scalar('select (next_warmup_question($1)).id',[g]);
+await exec("RESET ROLE");
+assert.equal(await scalar('select content_id from round_items where id=$1',[item2]),w2);
+assert.equal((await scalar('select get_warmup_content($1)',[item2])).answer,'Sete');
+await actor(player2); await query('select claim_warmup_answer($1)',[item2]);
+await actor(host); await query('select resolve_warmup_answer($1,false)',[item2]);
+assert.equal(await scalar('select current_round from games where id=$1',[g]),1);
+console.log('planned + host/player + finish warmup OK');
+const randomGame=await scalar("select (create_game(3,array['Teste'],null,null)).id");
+await query("insert into players(game_id,name,user_id) values($1,'A',$2),($1,'B',$3),($1,'C',$4)",[randomGame,player,player2,player3]);
+await query("select start_game($1)",[randomGame]);
+const rrandom=await scalar("select (create_warmup_round($1)).id",[randomGame]);
+const a1=await scalar('select id from round_items where round_id=$1 and sequence=1',[rrandom]);
+const selected=await scalar('select content_id from round_items where id=$1',[a1]); assert([w1,w2].includes(selected));
+await actor(player); await query('select claim_warmup_answer($1)',[a1]); await actor(host); await query('select resolve_warmup_answer($1,true)',[a1]);
+const a2=await scalar('select (next_warmup_question($1)).id',[randomGame]);
+assert.notEqual(await scalar('select content_id from round_items where id=$1',[a2]),selected);
+assert.equal(await scalar("select warmup_count from get_content_filter_options_v2() where category='Teste'"),2);
+console.log('random/category/no repeats OK');
+await query("insert into players(game_id,name,user_id) values($1,'A',$2),($1,'B',$3)",[legacyGame,player,player2]);
+const oldround=await scalar('select (create_warmup_round($1)).id',[legacyGame]);
+const olditem=await scalar('select id from round_items where round_id=$1',[oldround]);
+assert.equal(await scalar('select content_id from round_items where id=$1',[olditem]),qid);
+assert.equal(await scalar('select content_type::text from round_items where id=$1',[olditem]),'question');
+assert.ok((await scalar('select get_warmup_content($1)',[olditem])).answer);
+console.log('legacy snapshot OK');
+console.log('ALL INTEGRATION CHECKS PASSED');
+} catch(e){ console.error(e.message,e.detail,e.where,e.query?.slice(0,1000));process.exitCode=1 } finally{await db.close()}

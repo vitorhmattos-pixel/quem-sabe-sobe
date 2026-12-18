@@ -27,6 +27,7 @@ export interface AdminQuestionInput {
 }
 
 export interface AdminDashboardStats {
+  warmup: { total: number; active: number; inactive: number }
   questions: { total: number; active: number; inactive: number }
   anagrams: { total: number; active: number; inactive: number }
   images: { total: number; active: number; inactive: number }
@@ -73,15 +74,17 @@ export async function isCurrentUserAdmin(): Promise<boolean> {
 }
 
 export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
-  const [questions, anagrams, images] = await Promise.all([
+  const [questions, anagrams, images, warmup] = await Promise.all([
     supabase.from('questions').select('active, category'),
     supabase.from('anagrams').select('active'),
     supabase.from('images').select('active'),
+    supabase.from('warmup_questions').select('active'),
   ])
 
   if (questions.error) throw questions.error
   if (anagrams.error) throw anagrams.error
   if (images.error) throw images.error
+  if (warmup.error) throw warmup.error
 
   const q = questions.data ?? []
   const a = anagrams.data ?? []
@@ -94,6 +97,7 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
   }
 
   return {
+    warmup: { total: (warmup.data ?? []).length, active: (warmup.data ?? []).filter(item => item.active).length, inactive: (warmup.data ?? []).filter(item => !item.active).length },
     questions: {
       total: q.length,
       active: q.filter((item) => item.active).length,
@@ -621,4 +625,61 @@ export async function updateAdminRoundSetting(
 
   if (error) throw error
   return { ...data, type: data.type as AdminRoundType } as AdminRoundSetting
+}
+
+
+export interface AdminWarmupQuestion {
+  id: string
+  question: string
+  answer: string
+  category: string | null
+  difficulty: 1
+  active: boolean
+  created_at: string
+}
+
+export interface AdminWarmupQuestionInput {
+  question: string
+  answer: string
+  category: string
+  active: boolean
+}
+
+function normalizeWarmupInput(input: AdminWarmupQuestionInput) {
+  const question = input.question.trim()
+  const answer = input.answer.trim()
+  if (!question || !answer) throw new Error('Pergunta e resposta correta são obrigatórias.')
+  return { question, answer, category: input.category.trim() || null, difficulty: 1, active: input.active }
+}
+
+export async function listAdminWarmupQuestions(): Promise<AdminWarmupQuestion[]> {
+  const { data, error } = await supabase.from('warmup_questions').select('*').order('created_at', { ascending: false })
+  if (error) throw new Error(error.message)
+  return (data ?? []) as AdminWarmupQuestion[]
+}
+
+export async function createAdminWarmupQuestion(input: AdminWarmupQuestionInput): Promise<AdminWarmupQuestion> {
+  const { data, error } = await supabase.from('warmup_questions').insert(normalizeWarmupInput(input)).select('*').single()
+  if (error) throw new Error(error.message)
+  return data as AdminWarmupQuestion
+}
+
+export async function updateAdminWarmupQuestion(id: string, input: AdminWarmupQuestionInput): Promise<AdminWarmupQuestion> {
+  const { data, error } = await supabase.from('warmup_questions').update(normalizeWarmupInput(input)).eq('id', id).select('*').single()
+  if (error) throw new Error(error.message)
+  return data as AdminWarmupQuestion
+}
+
+export async function duplicateAdminWarmupQuestion(q: AdminWarmupQuestion): Promise<AdminWarmupQuestion> {
+  return createAdminWarmupQuestion({ question: q.question + ' (cópia)', answer: q.answer, category: q.category ?? '', active: false })
+}
+
+export async function setAdminWarmupQuestionActive(id: string, active: boolean): Promise<void> {
+  const { error } = await supabase.from('warmup_questions').update({ active }).eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteAdminWarmupQuestion(id: string): Promise<void> {
+  const { error } = await supabase.from('warmup_questions').delete().eq('id', id)
+  if (error) throw new Error(error.message)
 }

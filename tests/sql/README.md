@@ -1,0 +1,1 @@
+Teste isolado do SQL: execute nesta pasta npm install e node warmup-integration.mjs. Não usa credenciais, rede Supabase ou dados reais; cria um PostgreSQL em memória com auth/storage simulados. O pacote PGlite fica restrito à pasta de testes.

@@ -29,3 +29,7 @@ Após `007_admin_anagrams.sql`, execute `008_admin_images.sql` para habilitar CR
 Execute `009_admin_round_settings.sql` para liberar a edição administrativa de `round_type_settings`.
 
 - `012_session_content_filters.sql`: filtros de categoria/dificuldade por partida.
+
+## 019 — Catálogo separado de aquecimento
+
+Na instalação existente, execute apenas `019_warmup_questions.sql` após a 018, conforme `LEIA-ME-AQUECIMENTO.md`. A nova tabela começa vazia; planos legados precisam substituir os itens do aquecimento antes de iniciar uma nova partida.
